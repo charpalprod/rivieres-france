@@ -1,0 +1,57 @@
+name: Collecte Hub'Eau et publication
+
+on:
+  schedule:
+    - cron: "20 * * * *"
+  workflow_dispatch:
+    inputs:
+      departements:
+        description: "Test rapide : codes de départements séparés par des virgules (ex. 48,30). Vide = toute la France."
+        required: false
+        default: ""
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Collecte des mesures
+        env:
+          DEPARTEMENTS: ${{ github.event.inputs.departements }}
+        run: |
+          if [ -n "$DEPARTEMENTS" ]; then
+            python scripts/collecter.py site --deps "$DEPARTEMENTS"
+          else
+            python scripts/collecter.py site
+          fi
+      - name: Copie de la page
+        run: cp index.html site/index.html
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
