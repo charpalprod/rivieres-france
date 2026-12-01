@@ -9,8 +9,6 @@ on:
         description: "Test rapide : codes de départements séparés par des virgules (ex. 48,30). Vide = toute la France."
         required: false
         default: ""
-  push:
-    branches: [main]
 
 permissions:
   contents: read
