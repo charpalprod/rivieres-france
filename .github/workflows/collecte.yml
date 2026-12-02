@@ -2,7 +2,7 @@ name: Collecte Hub'Eau et publication
 
 on:
   schedule:
-    - cron: "20 * * * *"          # toutes les heures, à HH:20 (heure UTC)
+    - cron: "30 5 * * *"          # une fois par jour, à 05h30 UTC (06h30 l'hiver, 07h30 l'été à Paris)
   workflow_dispatch:               # bouton « Run workflow » pour lancer à la main
     inputs:
       departements:
