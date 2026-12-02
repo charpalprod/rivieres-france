@@ -4,6 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Rivières de France en direct</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#173b50">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Rivières">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <style>
@@ -356,8 +364,8 @@ async function afficherAccueil() {
     if (partielle) $("bar").classList.add("ouvert");
   }).catch(() => {});
   const age = Date.now() - new Date(indexData.generated).getTime();
-  etat.innerHTML = `Données du ${new Date(indexData.generated).toLocaleString("fr-FR")}, mises à jour toutes les heures.` +
-    (age > 4 * 3600e3 ? ` <span class="info">⚠ Elles ont plus de ${duree(age)} : la collecte semble en panne (onglet Actions du dépôt GitHub).</span>` : "");
+  etat.innerHTML = `Données du ${new Date(indexData.generated).toLocaleString("fr-FR")}, mises à jour une fois par jour.` +
+    (age > 30 * 3600e3 ? ` <span class="info">⚠ Elles ont plus de ${duree(age)} : la collecte semble en panne (onglet Actions du dépôt GitHub).</span>` : "");
   progression(1);
 }
 $("choixDep").onchange = e => { if (e.target.value) ouvrirDep(e.target.value); };
@@ -412,9 +420,9 @@ async function ouvrirDep(code, premiere = true, favSeul = false) {
     map.fitBounds(b || bornes, { padding: [30, 30] });
     progression(1);
     const age = Date.now() - new Date(data.generated).getTime(), ok = stations.filter(s => s.d).length;
-    $("resume").textContent = `${stations.length} stations` + (age > 4 * 3600e3 ? " ⚠" : "");
+    $("resume").textContent = `${stations.length} stations` + (age > 30 * 3600e3 ? " ⚠" : "");
     etat.innerHTML = `${stations.length} stations, ${ok} avec une mesure récente. Données du ${new Date(data.generated).toLocaleString("fr-FR")} (il y a ${duree(age)}).` +
-      (age > 4 * 3600e3 ? ` <span class="info">⚠ anciennes : la collecte semble en panne.</span>` : "");
+      (age > 30 * 3600e3 ? ` <span class="info">⚠ anciennes : la collecte semble en panne.</span>` : "");
     jouerOuverture();
   } catch (e) {
     etat.textContent = e.message.startsWith("HTTP 404") ? `Pas de données pour le département ${code} (aucune station en service, ou collecte pas encore passée).` : "Erreur : " + e.message;
@@ -606,6 +614,9 @@ setInterval(async () => {
     etat.textContent = `Données mises à jour (${new Date(data.generated).toLocaleString("fr-FR")}).`;
   } catch (e) { /* on réessaiera */ }
 }, 10 * 60 * 1000);
+
+// ---- Application installable : service worker (garde la page si le réseau tombe) ----
+if ("serviceWorker" in navigator) window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
 </script>
 </body>
 </html>
