@@ -8,7 +8,8 @@ les autres départements disparaîtraient. Ce script, lancé APRÈS la collecte,
 publié les fichiers des départements absents de la collecte, et les remet dans « site/data ».
 
 Utilisation :  SITE_URL=https://compte.github.io/depot python3 scripts/conserver_existant.py site
-(Bibliothèque standard uniquement. Ne fait jamais échouer la publication : en cas de souci, il le dit et s'arrête.)
+(Bibliothèque standard uniquement. Garde-fou : si l'ancien site est illisible ET que la collecte est partielle,
+le script échoue exprès pour que rien ne soit publié et que l'ancien site reste en ligne.)
 """
 import json
 import os
@@ -20,6 +21,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 UA = "rivieres-france/1.0 (conservation des données publiées)"
+SEUIL_COMPLET = 20      # une collecte de moins de 20 départements est « partielle » : elle ne doit pas écraser le site
 
 
 def telecharger(url, essais=3):
@@ -47,20 +49,29 @@ def main():
         print("SITE_URL absent : rien à conserver."); return
     data = sortie / "data"
     (data / "dep").mkdir(parents=True, exist_ok=True)
+    chemin_index = data / "index.json"
+    nouveau = json.loads(chemin_index.read_text(encoding="utf-8")) if chemin_index.exists() else {"generated": None, "deps": {}}
+    partielle = len(nouveau.get("deps", {})) < SEUIL_COMPLET
+
+    def impossible(raison):
+        """Ancien site illisible : une collecte complète peut se publier seule, pas une collecte partielle."""
+        if partielle:
+            sys.exit(f"ARRÊT : {raison}. La collecte ne couvre que {len(nouveau.get('deps', {}))} départements : la publier "
+                     f"effacerait le reste du site. Publication annulée, l'ancien site reste en ligne. "
+                     f"Relance « Run workflow » avec la case vide (collecte complète) ou réessaie plus tard.")
+        print(f"{raison} ; la collecte est complète ({len(nouveau.get('deps', {}))} départements), publication normale.")
 
     try:
         brut = telecharger(f"{base}/data/index.json")
     except Exception as e:
-        print(f"Site déjà publié injoignable ({e}) : rien à conserver cette fois."); return
+        impossible(f"site déjà publié injoignable ({e})"); return
     if brut is None:
-        print("Aucun site publié auparavant (premier déploiement) : rien à conserver."); return
+        impossible(f"aucun fichier {base}/data/index.json trouvé (premier déploiement, ou adresse du site différente)"); return
     try:
         ancien = json.loads(brut).get("deps", {})
     except Exception as e:
-        print(f"Ancien index illisible ({e}) : rien à conserver."); return
+        impossible(f"ancien index illisible ({e})"); return
 
-    chemin_index = data / "index.json"
-    nouveau = json.loads(chemin_index.read_text(encoding="utf-8")) if chemin_index.exists() else {"generated": None, "deps": {}}
     deps_neufs = nouveau.setdefault("deps", {})
     a_garder = [d for d in ancien if not (data / "dep" / f"{d}.json").exists()]
 
