@@ -2,7 +2,7 @@ name: Collecte Hub'Eau et publication
 
 on:
   schedule:
-    - cron: "0 4 * * *"            # une fois par jour à 04:00 UTC (5h hiver / 6h été en France)
+    - cron: "20 * * * *"          # toutes les heures, à HH:20 (heure UTC)
   workflow_dispatch:               # bouton « Run workflow » pour lancer à la main
     inputs:
       departements:
@@ -38,8 +38,15 @@ jobs:
           else
             python scripts/collecter.py site
           fi
-      - name: Copie de la page
-        run: cp index.html site/index.html
+      - name: Conserver les départements déjà publiés (la collecte ne les écrase plus)
+        env:
+          SITE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+        run: python scripts/conserver_existant.py site
+      - name: Copie de la page et de l'application
+        run: |
+          cp index.html site/index.html
+          cp manifest.json sw.js site/
+          if [ -d icons ]; then cp -r icons site/icons; else echo "pas de dossier icons"; fi
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
