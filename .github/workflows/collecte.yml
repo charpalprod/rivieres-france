@@ -2,8 +2,8 @@ name: Collecte Hub'Eau et publication
 
 on:
   schedule:
-    - cron: "20 * * * *"
-  workflow_dispatch:
+    - cron: "20 * * * *"          # toutes les heures, à HH:20 (heure UTC)
+  workflow_dispatch:               # bouton « Run workflow » pour lancer à la main
     inputs:
       departements:
         description: "Test rapide : codes de départements séparés par des virgules (ex. 48,30). Vide = toute la France."
@@ -22,7 +22,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -31,6 +31,7 @@ jobs:
       - name: Collecte des mesures
         env:
           DEPARTEMENTS: ${{ github.event.inputs.departements }}
+          BUDGET_MIN: "50"
         run: |
           if [ -n "$DEPARTEMENTS" ]; then
             python scripts/collecter.py site --deps "$DEPARTEMENTS"
