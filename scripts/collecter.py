@@ -164,4 +164,5 @@ def _points(lignes):
     return sorted(
         (horodatage(l["date_obs"]), l["resultat_obs"])
         for l in lignes
-        if l.get("resultat_obs") is
+        if l.get("resultat_obs") is not None and l.get("date_obs")
+    )
