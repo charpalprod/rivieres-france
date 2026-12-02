@@ -9,17 +9,24 @@
 <style>
   html, body { height: 100%; margin: 0; font-family: system-ui, sans-serif; }
   #map { height: 100%; background: #e6eef6; }
-  #bar { position: absolute; z-index: 1000; top: 10px; left: 50px; right: 62px; max-width: 640px;
-         background: #121418ee; color: #eee; padding: 10px 14px; border-radius: 10px; font-size: 14px; max-height: calc(100% - 30px); overflow: auto; }
-  #bar b.titre { font-size: 16px; }
-  #bar button, #bar select { margin-left: 6px; }
+  #bar { position: absolute; z-index: 650; top: 8px; left: 50px; right: 60px; max-width: 560px;
+         background: #121418ee; color: #eee; padding: 6px 10px; border-radius: 10px; font-size: 13px; max-height: calc(100% - 24px); overflow: auto; }
+  #entete { display: flex; align-items: center; gap: 6px; }
+  #entete .titre { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #entete button, #entete select { margin: 0; }
+  #choixDep { max-width: 46vw; }
+  #resume { color: #9fb3c8; font-size: 12px; white-space: nowrap; }
+  #menu { margin-left: auto !important; }
+  #panneau { display: none; margin-top: 8px; }
+  #bar.ouvert #panneau { display: block; }
   #bar .ligne { margin-top: 6px; }
-  #etat { margin-top: 4px; color: #9fb3c8; }
-  #prog { height: 6px; background: #2a3441; border-radius: 3px; margin-top: 6px; overflow: hidden; transition: opacity .6s; }
+  #panneau button { margin-left: 0; }
+  #etat { color: #9fb3c8; margin-bottom: 4px; }
+  #prog { height: 4px; background: #2a3441; border-radius: 3px; margin-top: 5px; overflow: hidden; transition: opacity .6s; }
   #fill { height: 100%; width: 0; background: linear-gradient(90deg, #1565c0, #4fc3f7); transition: width .25s; }
   #son { position: absolute; z-index: 1001; top: 10px; right: 10px; width: 42px; height: 38px; font-size: 18px; cursor: pointer; border-radius: 8px; border: 0; background: #121418ee; color: #fff; }
-  #sonAlerte { display: none; margin-top: 6px; padding: 5px 8px; background: #3a2e12; color: #ffd98a; border-radius: 6px; font-size: 12px; cursor: pointer; }
-  .leg { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; font-size: 13px; }
+  #sonAlerte { display: none; margin-top: 5px; padding: 5px 8px; background: #3a2e12; color: #ffd98a; border-radius: 6px; font-size: 12px; cursor: pointer; }
+  .leg { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; font-size: 13px; }
   .leg span { display: inline-flex; align-items: center; gap: 4px; }
   .echelle i { display: inline-block; width: 14px; height: 14px; border-radius: 3px; border: 1px solid #5d6b7a; }
   details { margin-top: 6px; font-size: 12px; }
@@ -47,26 +54,35 @@
 <button id="son" title="Son (métallophone)">🔊</button>
 
 <div id="bar">
-  <div id="vueAccueil">
-    <b class="titre">Rivières de France en direct</b>
-    <div class="ligne">Choisis un département sur la carte, ou ici :
-      <select id="choixDep"><option value="">— département —</option></select></div>
-    <div id="favAccueil" class="ligne"></div>
-    <div class="leg echelle" id="echelle"></div>
-    <div id="outremer" class="ligne"></div>
+  <div id="entete">
+    <span id="enteteAccueil" style="display:flex;align-items:center;gap:6px;min-width:0">
+      <b class="titre">Rivières de France</b>
+      <select id="choixDep"><option value="">Département…</option></select>
+    </span>
+    <span id="enteteDep" style="display:none;align-items:center;gap:6px;min-width:0">
+      <button id="retour">←</button>
+      <b class="titre" id="titreDep"></b>
+      <span id="resume"></span>
+    </span>
+    <button id="menu" title="Légende, filtres, informations">☰</button>
   </div>
-  <div id="vueDep" style="display:none">
-    <button id="retour" style="margin-left:0">← France</button>
-    <b class="titre" id="titreDep"></b>
-    <div class="leg" id="legende"></div>
-    <div class="ligne"><label><input type="checkbox" id="favSeul"> ★ favoris seulement</label></div>
-    <details id="rivieres"><summary id="rivieresTitre">Rivières</summary>
-      <div><button id="toutesRiv" style="margin-left:0">Toutes</button> <button id="aucuneRiv">Aucune</button><div id="rivieresListe" style="max-height:none;overflow:visible"></div></div></details>
-    <details id="liste"><summary id="listeTitre">Stations</summary><div id="listeContenu"></div></details>
-  </div>
-  <div id="etat">Chargement…</div>
   <div id="prog"><div id="fill"></div></div>
-  <div id="sonAlerte">🔇 Le navigateur bloque le son tant que tu n'as pas cliqué : clique n'importe où dans la page pour l'activer.</div>
+  <div id="sonAlerte">🔇 Clique n'importe où dans la page pour activer le son.</div>
+  <div id="panneau">
+    <div id="etat">Chargement…</div>
+    <div id="vueAccueil">
+      <div id="favAccueil" class="ligne"></div>
+      <div class="leg echelle" id="echelle"></div>
+      <div id="outremer" class="ligne"></div>
+    </div>
+    <div id="vueDep" style="display:none">
+      <div class="leg" id="legende"></div>
+      <div class="ligne"><label><input type="checkbox" id="favSeul"> ★ favoris seulement</label></div>
+      <details id="rivieres"><summary id="rivieresTitre">Rivières</summary>
+        <div><button id="toutesRiv">Toutes</button> <button id="aucuneRiv">Aucune</button><div id="rivieresListe" style="max-height:none;overflow:visible"></div></div></details>
+      <details id="liste"><summary id="listeTitre">Stations</summary><div id="listeContenu"></div></details>
+    </div>
+  </div>
 </div>
 
 <div id="modal"><div id="modalBoite">
@@ -139,7 +155,7 @@ function svgVague(type, largeur, fav) {
     <rect x="1.5" y="1.5" width="33" height="27" rx="8" fill="#fff" fill-opacity="0.92" stroke="#7f8c99" stroke-width="1"/>${traits}${etoile}</svg>`;
 }
 const icone = (type, fav) => L.divIcon({ className: "", iconSize: [36, 30], iconAnchor: [18, 15], popupAnchor: [0, -14], html: svgVague(type, 36, fav) });
-$("legende").innerHTML = ["hausse", "stable", "baisse", "aucune"].map(t => `<span>${svgVague(t, 26)}${STYLES[t].nom}</span>`).join("") +
+$("legende").innerHTML = ["hausse", "stable", "baisse", "aucune"].map(t => `<span>${svgVague(t, 22)}${STYLES[t].nom}</span>`).join("") +
   `<span style="color:#9fb3c8">★ favori · tendance sur 1 semaine (sinon 1 mois)</span>`;
 
 // ---- Son : métallophone (synthétisé, aucun fichier) ---------------------------
@@ -194,6 +210,10 @@ setInterval(() => {
   if (ok && !sonDebloque) { sonDebloque = true; if (!muet) lame(1318.5, 0.8); }
 }, 400);
 $("sonAlerte").onclick = contexteAudio;
+
+// ---- Panneau repliable : fermé par défaut, se referme quand on ouvre une station ----
+$("menu").onclick = () => $("bar").classList.toggle("ouvert");
+map.on("popupopen", () => $("bar").classList.remove("ouvert"));
 
 // ---- Barre de progression ----------------------------------------------------
 function progression(p) {
@@ -302,6 +322,7 @@ function majFavAccueil() {
 async function afficherAccueil() {
   vue = "accueil"; depCourant = null;
   $("vueAccueil").style.display = ""; $("vueDep").style.display = "none";
+  $("enteteAccueil").style.display = "flex"; $("enteteDep").style.display = "none";
   map.removeLayer(tuiles); map.removeLayer(coucheDep); map.removeLayer(coucheLimite); coucheFrance.addTo(map);
   etat.textContent = "Chargement de la carte…"; progression(0.2);
   try {
@@ -347,6 +368,11 @@ function tracerLimite(code) {
   return L.polygon(anneaux).getBounds();
 }
 
+// Les fenêtres des stations passent devant la barre, restent dans l'écran et défilent si elles sont hautes
+function optionsPopup() {
+  return { maxWidth: Math.min(320, window.innerWidth - 40), maxHeight: Math.round(window.innerHeight * 0.62),
+           autoPanPaddingTopLeft: [10, 60], autoPanPaddingBottomRight: [10, 20] };
+}
 function preparer(r) {
   return { c: r.c, n: r.n, r: r.r || "", la: r.la, lo: r.lo, g: r.g || null, mg: r.mg || null,
     d: r.d ? { t: r.d[0] * 1000, v: r.d[1] } : null, w: r.w ? pairesEnPoints(r.w) : null, m: r.m ? pairesEnPoints(r.m) : null, j: null };
@@ -357,6 +383,7 @@ async function ouvrirDep(code, premiere = true, favSeul = false) {
   if (premiere) { location.hash = "#/" + code + (favSeul ? "/fav" : ""); }
   vue = "dep"; depCourant = code;
   $("vueAccueil").style.display = "none"; $("vueDep").style.display = "";
+  $("enteteAccueil").style.display = "none"; $("enteteDep").style.display = "flex"; $("resume").textContent = "";
   map.removeLayer(coucheFrance); tuiles.addTo(map); coucheLimite.addTo(map); coucheDep.addTo(map);
   $("titreDep").textContent = `Département ${code}`;
   $("favSeul").checked = favSeul;
@@ -370,13 +397,14 @@ async function ouvrirDep(code, premiere = true, favSeul = false) {
     derniereGeneration = data.generated;
     const b = tracerLimite(code);
     coucheDep.clearLayers(); stations = data.stations.map(preparer);
-    stations.forEach(st => { st.marker = L.marker([st.la, st.lo], { icon: icone(typeStation(st), !!favoris[st.c]) }).bindPopup(() => fenetre(st), { maxWidth: 320 }); });
+    stations.forEach(st => { st.marker = L.marker([st.la, st.lo], { icon: icone(typeStation(st), !!favoris[st.c]) }).bindPopup(() => fenetre(st), optionsPopup()); });
     rivActives = new Set(stations.map(s => s.r));
     majFiltres(); appliquerFiltres();
     const bornes = L.latLngBounds(stations.map(s => [s.la, s.lo]));
     map.fitBounds(b || bornes, { padding: [30, 30] });
     progression(1);
     const age = Date.now() - new Date(data.generated).getTime(), ok = stations.filter(s => s.d).length;
+    $("resume").textContent = `${stations.length} stations` + (age > 4 * 3600e3 ? " ⚠" : "");
     etat.innerHTML = `${stations.length} stations, ${ok} avec une mesure récente. Données du ${new Date(data.generated).toLocaleString("fr-FR")} (il y a ${duree(age)}).` +
       (age > 4 * 3600e3 ? ` <span class="info">⚠ anciennes : la collecte semble en panne.</span>` : "");
     jouerOuverture();
