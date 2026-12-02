@@ -11,6 +11,7 @@ Pour chaque station :
 Règles de l'API respectées (d'après son Swagger officiel) :
   - « timestep » (10 à 60 min) ne marche que pour UNE station à la fois ;
   - « code_entite » accepte au plus 100 codes ; les URL font moins de 2 083 caractères.
+Le mois est récupéré en premier (peu de requêtes) : même si le temps manque pour la semaine, tout est publié.
 
 Utilisation :
   python3 scripts/collecter.py [dossier_de_sortie] [--deps 48,30]
@@ -32,9 +33,10 @@ API = os.environ.get("HUBEAU_API", "https://hubeau.eaufrance.fr/api/v2/hydrometr
 GEOJSON_URL = os.environ.get(
     "GEOJSON_URL",
     "https://raw.githubusercontent.com/gregoiredavid/france-geojson/master/departements-version-simplifiee.geojson")
-THREADS = int(os.environ.get("THREADS", "6"))
+THREADS = int(os.environ.get("THREADS", "8"))
+BUDGET_MIN = float(os.environ.get("BUDGET_MIN", "50"))   # au-delà, les stations restantes sont laissées de côté
 PAQUET_ELAB = 60                      # stations par requête pour les moyennes journalières
-SEUIL_ECHECS = 0.40                   # au-delà de 40 % d'échecs, la publication est annulée
+SEUIL_MINI = 0.20                     # publication annulée seulement si moins de 20 % des stations ont des données
 UA = "rivieres-france/1.0 (projet personnel, GitHub Actions)"
 
 verrou = threading.Lock()
@@ -107,28 +109,40 @@ def lister_stations():
 
 
 # ---- Semaine : mesures temps réel, une station à la fois ----------------------
-def lire_temps_reel(code, grandeur):
-    """Lignes (t, v) croissantes pour une station, ou []. Hub'Eau garde un mois d'historique."""
-    base = {"code_entite": code, "grandeur_hydro": grandeur, "sort": "desc", "fields": "code_station,date_obs,resultat_obs"}
-    d = get_json(url("observations_tr", timestep=60, size=180, **base))      # 1 mesure par heure, 7,5 jours
-    lignes = d.get("data") or []
-    if not lignes:                                                           # horodatages irréguliers : on prend le brut
-        if not (get_json(url("observations_tr", size=2, **base)).get("data") or []):
-            return []                                                        # cette grandeur n'existe pas pour la station
-        lignes = get_json(url("observations_tr", size=2100, **base)).get("data") or []
-    pts = [(horodatage(l["date_obs"]), l["resultat_obs"]) for l in lignes if l.get("resultat_obs") is not None]
-    return sorted(pts)
+def _lignes(code, grandeur, **extra):
+    d = get_json(url("observations_tr", code_entite=code, grandeur_hydro=grandeur, sort="desc",
+                     fields="code_station,date_obs,resultat_obs", **extra))
+    return d.get("data") or []
+
+
+def _points(lignes):
+    return sorted((horodatage(l["date_obs"]), l["resultat_obs"]) for l in lignes if l.get("resultat_obs") is not None)
+
+
+def lire_temps_reel(code):
+    """-> (grandeur, points croissants) ou (None, []). Hub'Eau garde un mois d'historique.
+    Cas courant : 1 seule requête (débit à pas horaire). Une station sans débit coûte 2 requêtes."""
+    for g in ("Q", "H"):
+        lignes = _lignes(code, g, timestep=60, size=180)           # 1 mesure par heure, 7,5 jours
+        if lignes:
+            return g, _points(lignes)
+    # Rien au pas horaire : horodatages irréguliers, ou aucune mesure du tout ?
+    d = get_json(url("observations_tr", code_entite=code, grandeur_hydro="Q,H", sort="desc", size=1,
+                     fields="code_station,grandeur_hydro,date_obs,resultat_obs"))
+    premier = (d.get("data") or [None])[0]
+    if not premier:
+        return None, []
+    g = premier.get("grandeur_hydro") or "Q"
+    return g, _points(_lignes(code, g, size=2100))
 
 
 def semaine(code):
     """-> (grandeur, dernier [t,v], série 12 h) ou None si aucune mesure."""
-    for g in ("Q", "H"):
-        pts = lire_temps_reel(code, g)
-        if pts:
-            limite = pts[-1][0] - 7 * 86400
-            recents = [p for p in pts if p[0] >= limite]
-            return g, [pts[-1][0], pts[-1][1]], espacer(recents, 12 * 3600)
-    return None
+    g, pts = lire_temps_reel(code)
+    if not pts:
+        return None
+    limite = pts[-1][0] - 7 * 86400
+    return g, [pts[-1][0], pts[-1][1]], espacer([p for p in pts if p[0] >= limite], 12 * 3600)
 
 
 # ---- Mois : moyennes journalières (obs_elab), 60 stations par requête -------------
@@ -180,10 +194,22 @@ def main():
         sys.exit("Aucune station reçue : abandon.")
     codes = [s["code_station"] for s in stations]
 
-    print("Mesures temps réel de la semaine (une station à la fois)…")
-    fait = [0]
+    print("Moyennes journalières du mois (une requête pour 60 stations)…")
+    depuis = (datetime.now(timezone.utc) - timedelta(days=31)).strftime("%Y-%m-%d")
+    q = moyennes_journalieres(codes, "QmnJ", depuis)
+    manquantes = [c for c in codes if c not in q]
+    h = moyennes_journalieres(manquantes, "HIXnJ", depuis) if manquantes else {}
+    print(f"  {len(q)} stations avec débit moyen, {len(h)} avec hauteur maximale ({round(time.time() - debut)} s)")
+
+    print(f"Mesures temps réel de la semaine (une station à la fois, {THREADS} en parallèle, budget {BUDGET_MIN:g} min)…")
+    fait, ignorees = [0], [0]
+    limite = debut + BUDGET_MIN * 60
 
     def une_station(code):
+        if time.time() > limite:
+            with verrou:
+                ignorees[0] += 1
+            return "IGNOREE"
         try:
             return semaine(code)
         except Exception as e:
@@ -192,18 +218,14 @@ def main():
         finally:
             with verrou:
                 fait[0] += 1
-                if fait[0] % 500 == 0:
-                    print(f"  {fait[0]} / {len(codes)}")
+                if fait[0] % 250 == 0:
+                    print(f"  {fait[0]} / {len(codes)} ({round(time.time() - debut)} s, {stats['requetes']} requêtes)", flush=True)
 
     with ThreadPoolExecutor(THREADS) as ex:
         sem = dict(zip(codes, ex.map(une_station, codes)))
     echecs = sum(1 for v in sem.values() if v == "ECHEC")
-
-    print("Moyennes journalières du mois…")
-    depuis = (datetime.now(timezone.utc) - timedelta(days=31)).strftime("%Y-%m-%d")
-    q = moyennes_journalieres(codes, "QmnJ", depuis)
-    manquantes = [c for c in codes if c not in q]
-    h = moyennes_journalieres(manquantes, "HIXnJ", depuis) if manquantes else {}
+    if ignorees[0]:
+        print(f"  ⚠ budget de temps atteint : {ignorees[0]} stations sans mesure de la semaine pour cette fois")
 
     print("Écriture des fichiers…")
     par_dep = {}
@@ -212,7 +234,7 @@ def main():
         rec = {"c": code, "n": s.get("libelle_station") or code, "r": s.get("libelle_cours_eau") or "",
                "la": round(s["latitude_station"], 5), "lo": round(s["longitude_station"], 5)}
         r = sem.get(code)
-        if r and r != "ECHEC":
+        if r and r not in ("ECHEC", "IGNOREE"):
             rec["g"] = r[0]
             rec["d"] = [r[1][0], arrondi(r[1][1])]
             rec["w"] = [[t, arrondi(v)] for t, v in r[2]]
@@ -235,7 +257,7 @@ def main():
         json.dumps({"generated": maintenant, "deps": index}, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     (sortie / "data" / "etat.json").write_text(json.dumps({
         "generated": maintenant, "stations": len(stations), "avec_mesures_recentes": avec,
-        "echecs": echecs, "requetes": stats["requetes"], "erreurs_reseau": stats["echecs_reseau"],
+        "echecs": echecs, "ignorees_budget": ignorees[0], "requetes": stats["requetes"], "erreurs_reseau": stats["echecs_reseau"],
         "duree_s": round(time.time() - debut)}, ensure_ascii=False), encoding="utf-8")
 
     try:                                                      # contours des départements, servis par le site lui-même
@@ -247,8 +269,9 @@ def main():
 
     print(f"Terminé en {round(time.time() - debut)} s : {len(stations)} stations, {avec} avec des mesures récentes, "
           f"{len(index)} départements, {stats['requetes']} requêtes, {echecs} stations en échec.")
-    if echecs > SEUIL_ECHECS * len(stations):
-        sys.exit(f"Trop d'échecs ({echecs}/{len(stations)}) : publication annulée, les anciennes données restent en ligne.")
+    avec_donnees = sum(1 for liste in par_dep.values() for x in liste if "d" in x or "m" in x)
+    if avec_donnees < SEUIL_MINI * len(stations):
+        sys.exit(f"Presque aucune donnée récupérée ({avec_donnees}/{len(stations)}) : publication annulée, les anciennes données restent en ligne.")
 
 
 if __name__ == "__main__":
