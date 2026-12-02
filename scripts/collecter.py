@@ -96,15 +96,21 @@ def espacer(points, pas_s):
 
 # ---- Stations ---------------------------------------------------------------
 def lister_stations():
+    """Toutes les stations en service. On lit les pages jusqu'à ce qu'il n'y ait plus rien de nouveau,
+    sans se fier à la taille de page ni au lien « next » (l'API peut plafonner la taille)."""
     champs = "code_station,libelle_station,libelle_cours_eau,latitude_station,longitude_station,code_departement"
-    stations, page = [], 1
-    while page <= 10:
+    vues, stations = set(), []
+    for page in range(1, 400):
         d = get_json(url("referentiel/stations", en_service=1, size=5000, page=page, fields=champs))
         data = d.get("data") or []
-        stations += data
-        if not data or not d.get("next"):
+        nouvelles = [x for x in data if x.get("code_station") not in vues]
+        if not nouvelles:
             break
-        page += 1
+        for x in nouvelles:
+            vues.add(x["code_station"])
+        stations += nouvelles
+        if page == 1:
+            print(f"  page 1 : {len(data)} stations reçues (taille de page effective)")
     return [s for s in stations if s.get("latitude_station") and s.get("longitude_station")]
 
 
@@ -188,8 +194,14 @@ def main():
     print("Liste des stations…")
     stations = lister_stations()
     if deps_voulus:
+        print(f"  (test limité aux départements {', '.join(sorted(deps_voulus))})")
         stations = [s for s in stations if str(s.get("code_departement")) in deps_voulus]
-    print(f"  {len(stations)} stations en service")
+    par_code = {}
+    for st in stations:
+        k = str(st.get("code_departement") or "?")
+        par_code[k] = par_code.get(k, 0) + 1
+    print(f"  {len(stations)} stations en service dans {len(par_code)} départements")
+    print("  plus gros départements : " + ", ".join(f"{k}={v}" for k, v in sorted(par_code.items(), key=lambda kv: -kv[1])[:8]))
     if not stations:
         sys.exit("Aucune station reçue : abandon.")
     codes = [s["code_station"] for s in stations]
@@ -256,7 +268,8 @@ def main():
     (sortie / "data" / "index.json").write_text(
         json.dumps({"generated": maintenant, "deps": index}, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     (sortie / "data" / "etat.json").write_text(json.dumps({
-        "generated": maintenant, "stations": len(stations), "avec_mesures_recentes": avec,
+        "generated": maintenant, "stations": len(stations), "departements": len(index), "deps_demandes": sorted(deps_voulus) if deps_voulus else None,
+        "avec_mesures_recentes": avec,
         "echecs": echecs, "ignorees_budget": ignorees[0], "requetes": stats["requetes"], "erreurs_reseau": stats["echecs_reseau"],
         "duree_s": round(time.time() - debut)}, ensure_ascii=False), encoding="utf-8")
 
