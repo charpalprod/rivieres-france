@@ -205,9 +205,10 @@ function lame(freq, force, decalage) {                       // une lame de mét
   bruit.buffer = buf; bp.type = "bandpass"; bp.frequency.value = 3200; bp.Q.value = 0.9; g3.gain.value = 0.035 * force;
   bruit.connect(bp).connect(g3).connect(sortie); bruit.start(t);
 }
-function noteForce(type) { if (muet) return; const p = NOTES[type] || NOTES.aucune; lame(p[Math.floor(Math.random() * p.length)], type === "aucune" ? 0.6 : 1); }
+function noteForce(type, volume = 1) { if (muet) return; const p = NOTES[type] || NOTES.aucune; lame(p[Math.floor(Math.random() * p.length)], (type === "aucune" ? 0.6 : 1) * volume); }
 function noteStation(type) { if (!silencieux) noteForce(type); }
-function carillon(freqs) { if (!muet) freqs.forEach((f, i) => lame(f, 0.9, i === 0 ? 0.05 : 0)); }
+function carillon(freqs, volume = 1) { if (!muet) freqs.forEach((f, i) => lame(f, 0.9 * volume, i === 0 ? 0.05 : 0)); }
+const VOLUME_OUVERTURE = 0.4;                                 // 1 = plein volume ; baisse cette valeur pour des notes encore plus discrètes
 const CARILLON_FIN = [1046.5, 1318.5, 1568.0, 2093.0], CARILLON_JOUR = [1318.5, 1760.0], CARILLON_GRAND = [1568.0, 2093.0, 2637.0];
 $("son").onclick = () => { muet = !muet; cache.ecrire("lz_muet", muet); $("son").textContent = muet ? "🔇" : "🔊"; contexteAudio(); if (!muet) lame(1318.5, 1); };
 ["pointerdown", "keydown", "touchstart"].forEach(ev => document.addEventListener(ev, contexteAudio));
@@ -430,10 +431,18 @@ async function ouvrirDep(code, premiere = true, favSeul = false) {
   }
 }
 
-function jouerOuverture() {                                      // une note par station affichée (24 au plus), puis un arpège
-  const visibles = stations.filter(s => s.marker._map).slice(0, 24);
-  visibles.forEach(s => noteStation(typeStation(s)));
-  if (!silencieux) carillon(CARILLON_FIN);
+function jouerOuverture() {
+  // Une note par dizaine de stations (la tendance la plus fréquente du groupe), douce, puis un arpège très léger.
+  if (silencieux || muet) return;
+  const visibles = stations.filter(s => s.marker._map);
+  for (let i = 0; i < visibles.length; i += 10) {
+    const compte = {};
+    visibles.slice(i, i + 10).forEach(s => { const t = typeStation(s); compte[t] = (compte[t] || 0) + 1; });
+    const types = Object.keys(compte).filter(t => t !== "aucune");
+    const gagnant = (types.length ? types : ["aucune"]).sort((a, b) => compte[b] - compte[a])[0];
+    noteForce(gagnant, VOLUME_OUVERTURE);
+  }
+  carillon(CARILLON_FIN, VOLUME_OUVERTURE);
 }
 
 function majFiltres() {
