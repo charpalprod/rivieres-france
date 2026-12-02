@@ -71,6 +71,7 @@
   <div id="panneau">
     <div id="etat">Chargement…</div>
     <div id="vueAccueil">
+      <div id="collecte" class="ligne"></div>
       <div id="favAccueil" class="ligne"></div>
       <div class="leg echelle" id="echelle"></div>
       <div id="outremer" class="ligne"></div>
@@ -347,6 +348,13 @@ async function afficherAccueil() {
   $("outremer").innerHTML = Object.entries(OUTREMER).filter(([c]) => (indexData.deps[c] || {}).n)
     .map(([c, n]) => `<button style="margin-left:0" onclick="ouvrirDep('${c}')">${n} (${indexData.deps[c].n})</button>`).join(" ");
   majFavAccueil();
+  charger("data/etat.json").then(e => {
+    const partielle = e.deps_demandes && e.deps_demandes.length;
+    $("collecte").innerHTML = `Dernière collecte : ${e.stations} stations dans ${e.departements} départements, ${e.avec_mesures_recentes} avec une mesure récente, ` +
+      `en ${Math.max(1, Math.round(e.duree_s / 60))} min` + (e.ignorees_budget ? `, ${e.ignorees_budget} stations ignorées (temps dépassé)` : "") + "." +
+      (partielle ? ` <span class="info">⚠ Collecte de test limitée aux départements ${esc(e.deps_demandes.join(", "))} : lance « Run workflow » avec la case vide pour toute la France.</span>` : "");
+    if (partielle) $("bar").classList.add("ouvert");
+  }).catch(() => {});
   const age = Date.now() - new Date(indexData.generated).getTime();
   etat.innerHTML = `Données du ${new Date(indexData.generated).toLocaleString("fr-FR")}, mises à jour toutes les heures.` +
     (age > 4 * 3600e3 ? ` <span class="info">⚠ Elles ont plus de ${duree(age)} : la collecte semble en panne (onglet Actions du dépôt GitHub).</span>` : "");
