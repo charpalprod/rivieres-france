@@ -1,0 +1,631 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rivières de France en direct</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#173b50">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Rivières">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<style>
+  html, body { height: 100%; margin: 0; font-family: system-ui, sans-serif; }
+  #map { height: 100%; background: #e6eef6; }
+  #bar { position: absolute; z-index: 650; top: 8px; left: 50px; right: 60px; max-width: 560px;
+         background: #121418ee; color: #eee; padding: 6px 10px; border-radius: 10px; font-size: 13px; max-height: calc(100% - 24px); overflow: auto; }
+  #entete { display: flex; align-items: center; gap: 6px; }
+  #entete .titre { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #entete button, #entete select { margin: 0; }
+  #choixDep { max-width: 46vw; }
+  #resume { color: #9fb3c8; font-size: 12px; white-space: nowrap; }
+  #menu { margin-left: auto !important; }
+  #panneau { display: none; margin-top: 8px; }
+  #bar.ouvert #panneau { display: block; }
+  #bar .ligne { margin-top: 6px; }
+  #panneau button { margin-left: 0; }
+  #etat { color: #9fb3c8; margin-bottom: 4px; }
+  #prog { height: 4px; background: #2a3441; border-radius: 3px; margin-top: 5px; overflow: hidden; transition: opacity .6s; }
+  #fill { height: 100%; width: 0; background: linear-gradient(90deg, #1565c0, #4fc3f7); transition: width .25s; }
+  #son { position: absolute; z-index: 1001; top: 10px; right: 10px; width: 42px; height: 38px; font-size: 18px; cursor: pointer; border-radius: 8px; border: 0; background: #121418ee; color: #fff; }
+  #sonAlerte { display: none; margin-top: 5px; padding: 5px 8px; background: #3a2e12; color: #ffd98a; border-radius: 6px; font-size: 12px; cursor: pointer; }
+  .leg { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; font-size: 13px; }
+  .leg span { display: inline-flex; align-items: center; gap: 4px; }
+  .echelle i { display: inline-block; width: 14px; height: 14px; border-radius: 3px; border: 1px solid #5d6b7a; }
+  details { margin-top: 6px; font-size: 12px; }
+  details summary { cursor: pointer; color: #9fb3c8; }
+  details > div { max-height: 190px; overflow: auto; margin-top: 4px; line-height: 1.55; }
+  details label { display: block; cursor: pointer; }
+  .pop h3 { margin: 0 0 2px; font-size: 15px; }
+  .pop small { color: #555; }
+  .pop .per { margin-top: 6px; font-size: 12px; }
+  .pop button { margin: 8px 6px 0 0; padding: 5px 10px; cursor: pointer; }
+  .pop a { font-size: 12px; }
+  .info { color: #ffd98a; }
+  #modal { display: none; position: fixed; inset: 0; z-index: 3000; background: #000a; align-items: center; justify-content: center; }
+  #modalBoite { background: #fff; color: #222; width: min(1250px, 96vw); height: min(680px, 92vh); border-radius: 10px;
+                padding: 12px 16px; display: flex; flex-direction: column; box-sizing: border-box; }
+  #modalEntete { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  #modalEtat { color: #8a5a00; font-size: 13px; margin: 4px 0; min-height: 18px; }
+  #modalCanvas { flex: 1; width: 100%; min-height: 0; cursor: crosshair; }
+  #modalPied { font-size: 12px; color: #555; margin-top: 4px; }
+  #modalAction { margin-top: 6px; font-size: 12px; color: #555; }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<button id="son" title="Son (métallophone)">🔊</button>
+
+<div id="bar">
+  <div id="entete">
+    <span id="enteteAccueil" style="display:flex;align-items:center;gap:6px;min-width:0">
+      <b class="titre">Rivières de France</b>
+      <select id="choixDep"><option value="">Département…</option></select>
+    </span>
+    <span id="enteteDep" style="display:none;align-items:center;gap:6px;min-width:0">
+      <button id="retour">←</button>
+      <b class="titre" id="titreDep"></b>
+      <span id="resume"></span>
+    </span>
+    <button id="menu" title="Légende, filtres, informations">☰</button>
+  </div>
+  <div id="prog"><div id="fill"></div></div>
+  <div id="sonAlerte">🔇 Clique n'importe où dans la page pour activer le son.</div>
+  <div id="panneau">
+    <div id="etat">Chargement…</div>
+    <div id="vueAccueil">
+      <div id="collecte" class="ligne"></div>
+      <div id="favAccueil" class="ligne"></div>
+      <div class="leg echelle" id="echelle"></div>
+      <div id="outremer" class="ligne"></div>
+    </div>
+    <div id="vueDep" style="display:none">
+      <div class="leg" id="legende"></div>
+      <div class="ligne"><label><input type="checkbox" id="favSeul"> ★ favoris seulement</label></div>
+      <details id="rivieres"><summary id="rivieresTitre">Rivières</summary>
+        <div><button id="toutesRiv">Toutes</button> <button id="aucuneRiv">Aucune</button><div id="rivieresListe" style="max-height:none;overflow:visible"></div></div></details>
+      <details id="liste"><summary id="listeTitre">Stations</summary><div id="listeContenu"></div></details>
+    </div>
+  </div>
+</div>
+
+<div id="modal"><div id="modalBoite">
+  <div id="modalEntete"><b id="modalTitre"></b><button id="modalFermer">✕ Fermer</button></div>
+  <div id="modalEtat"></div>
+  <canvas id="modalCanvas"></canvas>
+  <div id="modalPied"></div>
+  <div id="modalAction"></div>
+</div></div>
+
+<script>
+// ============================================================================
+//  Rivières de France en direct
+//  Les mesures sont préparées toutes les heures par scripts/collecter.py (GitHub Actions).
+//  La page ne lit que de petits fichiers du site : data/index.json et data/dep/<code>.json.
+// ============================================================================
+const PERIODES = {
+  semaine: { jours: 7,  nom: "1 semaine", seuil: 0.20, pas: "1 mesure toutes les 12 h" },
+  mois:    { jours: 30, nom: "1 mois",    seuil: 0.25, pas: "1 valeur par jour (moyenne)" },
+  jour:    { jours: 1,  nom: "1 jour",    seuil: 0.10, pas: "1 mesure par heure" }
+};
+const GEO_LOCAL = "data/departements.geojson";
+const GEO_SECOURS = "https://raw.githubusercontent.com/gregoiredavid/france-geojson/master/departements-version-simplifiee.geojson";
+const API = "https://hubeau.eaufrance.fr/api/v2/hydrometrie";       // pour « jour » et « mesures détaillées » à la demande
+const OUTREMER = { "971": "Guadeloupe", "972": "Martinique", "973": "Guyane", "974": "La Réunion", "976": "Mayotte" };
+
+const cache = {
+  lire(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } },
+  ecrire(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+};
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const etat = $("etat");
+
+const map = L.map("map", { zoomSnap: 0.25, minZoom: 4 }).setView([46.6, 2.5], 6);
+const tuiles = L.tileLayer("https://data.geopf.fr/wmts?SERVICE=WMTS&VERSION=1.0.0&REQUEST=GetTile" +
+  "&LAYER=GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2&STYLE=normal&FORMAT=image/png" +
+  "&TILEMATRIXSET=PM&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}",
+  { maxZoom: 18, attribution: "Carte © IGN/Géoplateforme — Données : Hub'Eau / Vigicrues (Licence Ouverte)" });
+const coucheFrance = L.layerGroup(), coucheDep = L.layerGroup(), coucheLimite = L.layerGroup();
+
+let vue = "accueil", indexData = null, geo = null, depCourant = null, stations = [], favoris = cache.lire("lz_fav2") || {};
+if (Array.isArray(favoris)) favoris = {};                       // ancien format
+
+// ---- Icônes : petites vagues -------------------------------------------------
+//  hausse = 3 traits bleu foncé qui montent · stable = 2 traits bleu clair horizontaux
+//  baisse = 1 trait bleu très pâle qui descend · aucune donnée = petit tiret gris
+const STYLES = {
+  hausse: { n: 3, angle: -24, couleur: "#0b3d91", bord: null,      nom: "en hausse" },
+  stable: { n: 2, angle: 0,   couleur: "#3d9be0", bord: null,      nom: "stable" },
+  baisse: { n: 1, angle: 24,  couleur: "#cfe8f8", bord: "#6f9fc6", nom: "en baisse" },
+  aucune: { n: 0, angle: 0,   couleur: "#999",    bord: null,      nom: "pas de donnée" }
+};
+const ETOILE = "M0 -5.5 L1.6 -1.8 L5.5 -1.7 L2.5 0.8 L3.4 4.6 L0 2.4 L-3.4 4.6 L-2.5 0.8 L-5.5 -1.7 L-1.6 -1.8 Z";
+function svgVague(type, largeur, fav) {
+  const st = STYLES[type], w = largeur || 36, h = Math.round(w * 30 / 36);
+  let traits = "";
+  if (st.n === 0) {
+    traits = `<line x1="11" y1="15" x2="25" y2="15" stroke="#999" stroke-width="2.4" stroke-linecap="round"/>`;
+  } else {
+    for (let i = 0; i < st.n; i++) {
+      const y = (i - (st.n - 1) / 2) * 6, d = `M0 ${y} q2.5 -3.4 5 0 t5 0 t5 0 t5 0`;
+      if (st.bord) traits += `<path d="${d}" fill="none" stroke="${st.bord}" stroke-width="3.8" stroke-linecap="round"/>`;
+      traits += `<path d="${d}" fill="none" stroke="${st.couleur}" stroke-width="2.4" stroke-linecap="round"/>`;
+    }
+    traits = `<g transform="translate(18 15) rotate(${st.angle}) translate(-10 0)">${traits}</g>`;
+  }
+  const etoile = fav ? `<path transform="translate(30 5.5)" d="${ETOILE}" fill="#f5b301" stroke="#8a6500" stroke-width="1"/>` : "";
+  return `<svg width="${w}" height="${h}" viewBox="0 0 36 30" xmlns="http://www.w3.org/2000/svg">
+    <rect x="1.5" y="1.5" width="33" height="27" rx="8" fill="#fff" fill-opacity="0.92" stroke="#7f8c99" stroke-width="1"/>${traits}${etoile}</svg>`;
+}
+const icone = (type, fav) => L.divIcon({ className: "", iconSize: [36, 30], iconAnchor: [18, 15], popupAnchor: [0, -14], html: svgVague(type, 36, fav) });
+$("legende").innerHTML = ["hausse", "stable", "baisse", "aucune"].map(t => `<span>${svgVague(t, 22)}${STYLES[t].nom}</span>`).join("") +
+  `<span style="color:#9fb3c8">★ favori · tendance sur 1 semaine (sinon 1 mois)</span>`;
+
+// ---- Son : métallophone (synthétisé, aucun fichier) ---------------------------
+let audio = null, bus = null, fileSon = 0, silencieux = false, muet = cache.lire("lz_muet") === true;
+const NOTES = { hausse: [1568.0, 1760.0, 2093.0], stable: [1174.7, 1318.5, 1568.0], baisse: [784.0, 880.0, 1046.5], aucune: [659.3] };
+$("son").textContent = muet ? "🔇" : "🔊";
+function contexteAudio() {
+  if (!audio) { const A = window.AudioContext || window.webkitAudioContext; if (A) audio = new A(); }
+  if (audio && audio.state === "suspended") audio.resume().catch(() => {});
+  return audio;
+}
+function circuit(a) {
+  if (bus) return bus;
+  const entree = a.createGain(), sec = a.createGain(), humide = a.createGain(), conv = a.createConvolver();
+  const len = Math.floor(a.sampleRate * 1.2), ir = a.createBuffer(2, len, a.sampleRate);
+  for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3); }
+  conv.buffer = ir; sec.gain.value = 0.9; humide.gain.value = 0.28;
+  entree.connect(sec); sec.connect(a.destination); entree.connect(conv); conv.connect(humide); humide.connect(a.destination);
+  bus = entree; return bus;
+}
+function lame(freq, force, decalage) {                       // une lame de métallophone : fondamentale + partiels inharmoniques + « tac » du maillet
+  const a = audio;
+  if (!a || a.state !== "running") return;
+  const sortie = circuit(a), t = Math.max(a.currentTime, fileSon) + (decalage || 0);
+  if (t > a.currentTime + 2) return;
+  fileSon = t + 0.085;
+  [[1, 1, 1.0], [2.756, 0.32, 0.38], [5.404, 0.12, 0.16]].forEach(([rapport, poids, duree]) => {
+    const o = a.createOscillator(), g = a.createGain();
+    o.type = "sine"; o.frequency.value = freq * rapport;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.17 * force * poids, t + 0.002);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + duree + 0.05);
+    o.connect(g).connect(sortie); o.start(t); o.stop(t + duree + 0.08);
+  });
+  const n = Math.floor(a.sampleRate * 0.012), buf = a.createBuffer(1, n, a.sampleRate), d = buf.getChannelData(0);
+  for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 2);
+  const bruit = a.createBufferSource(), bp = a.createBiquadFilter(), g3 = a.createGain();
+  bruit.buffer = buf; bp.type = "bandpass"; bp.frequency.value = 3200; bp.Q.value = 0.9; g3.gain.value = 0.035 * force;
+  bruit.connect(bp).connect(g3).connect(sortie); bruit.start(t);
+}
+function noteForce(type, volume = 1) { if (muet) return; const p = NOTES[type] || NOTES.aucune; lame(p[Math.floor(Math.random() * p.length)], (type === "aucune" ? 0.6 : 1) * volume); }
+function noteStation(type) { if (!silencieux) noteForce(type); }
+function carillon(freqs, volume = 1) { if (!muet) freqs.forEach((f, i) => lame(f, 0.9 * volume, i === 0 ? 0.05 : 0)); }
+const VOLUME_OUVERTURE = 0.4;                                 // 1 = plein volume ; baisse cette valeur pour des notes encore plus discrètes
+const CARILLON_FIN = [1046.5, 1318.5, 1568.0, 2093.0], CARILLON_JOUR = [1318.5, 1760.0], CARILLON_GRAND = [1568.0, 2093.0, 2637.0];
+$("son").onclick = () => { muet = !muet; cache.ecrire("lz_muet", muet); $("son").textContent = muet ? "🔇" : "🔊"; contexteAudio(); if (!muet) lame(1318.5, 1); };
+["pointerdown", "keydown", "touchstart"].forEach(ev => document.addEventListener(ev, contexteAudio));
+contexteAudio();
+let sonDebloque = false;
+setInterval(() => {
+  const ok = audio && audio.state === "running";
+  $("sonAlerte").style.display = (!ok && !muet) ? "block" : "none";
+  if (ok && !sonDebloque) { sonDebloque = true; if (!muet) lame(1318.5, 0.8); }
+}, 400);
+$("sonAlerte").onclick = contexteAudio;
+
+// ---- Panneau repliable : fermé par défaut, se referme quand on ouvre une station ----
+$("menu").onclick = () => $("bar").classList.toggle("ouvert");
+map.on("popupopen", () => $("bar").classList.remove("ouvert"));
+
+// ---- Barre de progression ----------------------------------------------------
+function progression(p) {
+  $("prog").style.opacity = 1; $("fill").style.width = Math.round(p * 100) + "%";
+  if (p >= 1) setTimeout(() => { $("prog").style.opacity = 0; }, 900);
+}
+
+// ---- Utilitaires de données ----------------------------------------------------
+async function charger(url) {
+  const r = await fetch(url + (url.includes("?") ? "&" : "?") + "v=" + Math.floor(Date.now() / 300000));   // page rafraîchie toutes les 5 min
+  if (!r.ok) throw new Error("HTTP " + r.status + " sur " + url.split("?")[0]);
+  return r.json();
+}
+const moyenne = a => a.reduce((s, o) => s + o.v, 0) / a.length;
+const duree = ms => ms < 48 * 3600e3 ? Math.max(1, Math.round(ms / 3600e3)) + " h" : Math.round(ms / 86400e3) + " j";
+const formater = (g, v) => g === "Q"
+  ? (Math.abs(v) >= 1000 ? (v / 1000).toFixed(2) + " m³/s" : Math.round(v) + " L/s")      // Hub'Eau : débit en L/s
+  : (v / 1000).toFixed(2) + " m";                                                         //           hauteur en mm
+const pairesEnPoints = a => (a || []).map(([t, v]) => ({ t: t * 1000, v }));
+
+// ---- Évolution -------------------------------------------------------------------
+// Historique complet : compare la fin et le début de la période (chacun = 1/7 de la période).
+// Peu de relevés (2 au minimum) : compare le début et la fin de ce qu'on a, avec un seuil plus fin.
+function evolution(obs, per, refT, ageMax) {
+  const aucune = texte => ({ type: "aucune", couleur: "#555", texte });
+  if (!obs || obs.length < 2) return aucune(obs ? "moins de 2 relevés" : "pas de donnée");
+  const ms = per.jours * 86400e3, now = Date.now();
+  if (refT && now - refT > ageMax) return aucune("dernière mesure il y a " + duree(now - refT));
+  const o = obs.filter(p => p.t >= now - ms - 86400e3);
+  if (o.length < 2) return aucune("moins de 2 relevés");
+  const etendue = o[o.length - 1].t - o[0].t;
+  let m0, m1, seuil, precision = "";
+  if (o.length >= 6 && etendue >= 0.6 * ms) {
+    const w = ms / 7;
+    m0 = moyenne(o.filter(p => p.t < o[0].t + w)); m1 = moyenne(o.filter(p => p.t > o[o.length - 1].t - w)); seuil = per.seuil;
+  } else {
+    const k = Math.max(1, Math.floor(o.length / 3));
+    m0 = moyenne(o.slice(0, k)); m1 = moyenne(o.slice(-k));
+    seuil = Math.max(0.04, per.seuil * Math.min(1, etendue / (0.6 * ms)));
+    precision = ` sur ${duree(etendue)}, ${o.length} relevés`;
+  }
+  if (!m0) return { type: "stable", couleur: "#3d9be0", texte: "stable" + (precision ? ` (${precision.trim()})` : "") };
+  const r = m1 / m0, pct = Math.round((r - 1) * 100), signe = (pct > 0 ? "+" : "") + pct + " %" + precision;
+  if (r > 1 + seuil) return { type: "hausse", couleur: "#0b3d91", texte: `en hausse (${signe})` };
+  if (r < 1 - seuil) return { type: "baisse", couleur: "#6f9fc6", texte: `en baisse (${signe})` };
+  return { type: "stable", couleur: "#3d9be0", texte: `stable (${signe})` };
+}
+const evSemaine = st => evolution(st.w, PERIODES.semaine, st.d && st.d.t, 48 * 3600e3);
+const evMois = st => evolution(st.m, PERIODES.mois, st.m && st.m.length ? st.m[st.m.length - 1].t : 0, 6 * 86400e3);
+const evJour = st => evolution(st.j, PERIODES.jour, st.d && st.d.t, 48 * 3600e3);
+function typeStation(st) {                                       // icône : la semaine, sinon le mois
+  const s = evSemaine(st);
+  return s.type !== "aucune" ? s.type : evMois(st).type;
+}
+
+// ---- Courbes dans les fenêtres ----------------------------------------------------
+function courbe(obs, per, couleur, g) {
+  const w = 280, h = 62, now = Date.now(), t0 = now - per.jours * 86400e3 - (per.jours >= 7 ? 86400e3 : 0);
+  const pts = obs.filter(o => o.t >= t0);
+  if (pts.length < 2) return `<div style="height:${h}px;color:#888;font-size:12px">pas assez de mesures</div>`;
+  const vs = pts.map(o => o.v), min = Math.min(...vs), max = Math.max(...vs), tf = Math.max(now, pts[pts.length - 1].t);
+  const xy = pts.map(o => (4 + ((o.t - t0) / (tf - t0)) * (w - 8)).toFixed(1) + "," + (12 + (1 - (o.v - min) / Math.max(1e-9, max - min)) * (h - 26)).toFixed(1)).join(" ");
+  const lab = t => per.jours === 1 ? new Date(t).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }) : new Date(t).toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit" });
+  return `<svg width="${w}" height="${h}" style="background:#f2f6fa;border-radius:4px">
+    <polyline fill="none" stroke="${couleur}" stroke-width="2" points="${xy}"/>
+    <text x="4" y="${h - 2}" font-size="10" fill="#555">${lab(t0)}</text>
+    <text x="${w - 4}" y="${h - 2}" font-size="10" fill="#555" text-anchor="end">${lab(tf)}</text>
+    <text x="5" y="10" font-size="10" fill="#555">max ${formater(g, max)} · min ${formater(g, min)}</text></svg>`;
+}
+function bloc(titre, obs, per, ev, g, note) {
+  const trait = ev.type === "aucune" ? "#1565c0" : ev.couleur;
+  return `<div class="per"><b>${titre}</b> <small>(${note || per.pas})</small> — <span style="color:${ev.couleur};font-weight:600">${esc(ev.texte)}</span><br>${obs && obs.length > 1 ? courbe(obs, per, trait, g) : ""}</div>`;
+}
+const grandeurMois = st => st.mg === "HIXnJ" ? "H" : "Q";
+
+function fenetre(st) {
+  const fav = !!favoris[st.c];
+  let h = `<div class="pop"><h3>${fav ? "★ " : ""}${esc(st.n)}</h3><small>${esc(st.r || "cours d'eau inconnu")}</small><br>`;
+  if (st.d) h += `<b>${st.g === "H" ? "Hauteur" : "Débit"} : ${formater(st.g, st.d.v)}</b><br><small>mesuré le ${new Date(st.d.t).toLocaleString("fr-FR")} (il y a ${duree(Date.now() - st.d.t)})</small>`;
+  else h += `<small>Pas de mesure temps réel récente pour cette station.</small>`;
+  if (st.j) h += bloc("1 jour", st.j, PERIODES.jour, evJour(st), st.g);
+  if (st.w) h += bloc("1 semaine", st.w, PERIODES.semaine, evSemaine(st), st.g);
+  if (st.m) h += bloc("1 mois", st.m, PERIODES.mois, evMois(st), grandeurMois(st), st.mg === "HIXnJ" ? "hauteur maximale de chaque jour" : "débit moyen de chaque jour");
+  h += `<br>`;
+  if (st.d && !st.j) h += `<button id="btn-jour-${st.c}" onclick="chargerJour('${st.c}')">Afficher aussi le jour</button>`;
+  if (st.m || st.w) h += `<button onclick="agrandir('${st.c}')">🔍 Le mois en grand</button>`;
+  h += `<button onclick="basculerFavori('${st.c}')">${fav ? "★ Retirer des favoris" : "☆ Ajouter aux favoris"}</button>`;
+  h += `<br><a href="https://www.hydro.eaufrance.fr/stationhydro/${encodeURIComponent(st.c)}/synthese" target="_blank" rel="noopener">Fiche officielle de la station (Hydroportail)</a>`;
+  return h + `</div>`;
+}
+
+// ---- Accueil : carte de France ----------------------------------------------------------
+const PALIERS = [[0, "#dfe5ec", "aucune station"], [1, "#cfe3f6", "1 à 4"], [5, "#9cc7ec", "5 à 9"], [10, "#5ea6e0", "10 à 19"], [20, "#2a7bc4", "20 à 39"], [40, "#0b4a8f", "40 et plus"]];
+const couleurDep = n => { let c = PALIERS[0][1]; for (const [seuil, col] of PALIERS) if (n >= seuil) c = col; return c; };
+$("echelle").innerHTML = "<span>Nombre de stations :</span>" + PALIERS.map(([, c, l]) => `<span><i style="background:${c}"></i>${l}</span>`).join("");
+
+function nomDep(code) { const f = geo && geo.features.find(x => String(x.properties.code) === code); return f ? f.properties.nom : (OUTREMER[code] || ""); }
+
+function majFavAccueil() {
+  const par = {};
+  Object.values(favoris).forEach(d => { par[d] = (par[d] || 0) + 1; });
+  const liens = Object.entries(par).map(([d, n]) => `<a href="#/${d}/fav" style="color:#9fd0ff">${esc(nomDep(d) || d)} (${n})</a>`);
+  $("favAccueil").innerHTML = liens.length ? "★ Mes favoris : " + liens.join(" · ") : "<span style='color:#9fb3c8'>Ajoute des ★ dans les fenêtres des stations pour les retrouver ici.</span>";
+}
+
+async function afficherAccueil() {
+  vue = "accueil"; depCourant = null;
+  $("vueAccueil").style.display = ""; $("vueDep").style.display = "none";
+  $("enteteAccueil").style.display = "flex"; $("enteteDep").style.display = "none";
+  map.removeLayer(tuiles); map.removeLayer(coucheDep); map.removeLayer(coucheLimite); coucheFrance.addTo(map);
+  etat.textContent = "Chargement de la carte…"; progression(0.2);
+  try {
+    if (!indexData) indexData = await charger("data/index.json");
+    if (!geo) geo = await charger(GEO_LOCAL).catch(() => charger(GEO_SECOURS));
+  } catch (e) { etat.textContent = "Erreur : " + e.message + " — la collecte n'a peut-être pas encore tourné (voir le README)."; progression(1); return; }
+  coucheFrance.clearLayers();
+  const L_ = L.geoJSON(geo, {
+    style: f => { const n = (indexData.deps[String(f.properties.code)] || {}).n || 0; return { color: "#5d6b7a", weight: 0.8, fillColor: couleurDep(n), fillOpacity: 0.9 }; },
+    onEachFeature: (f, layer) => {
+      const code = String(f.properties.code), info = indexData.deps[code] || { n: 0, ok: 0 };
+      layer.bindTooltip(`${esc(f.properties.nom)} (${code}) — ${info.n} station${info.n > 1 ? "s" : ""}`, { sticky: true });
+      layer.on({ click: () => info.n ? ouvrirDep(code) : null, mouseover: () => layer.setStyle({ weight: 2.5, color: "#222" }), mouseout: () => L_.resetStyle(layer) });
+    }
+  }).addTo(coucheFrance);
+  map.fitBounds(L_.getBounds().pad(0.02));
+  const sel = $("choixDep");
+  if (sel.options.length < 2) {
+    geo.features.map(f => [String(f.properties.code), f.properties.nom]).sort((a, b) => a[0].localeCompare(b[0], "fr", { numeric: true }))
+      .forEach(([c, n]) => { const o = document.createElement("option"); o.value = c; o.textContent = `${c} — ${n}` + ((indexData.deps[c] || {}).n ? "" : " (aucune station)"); sel.appendChild(o); });
+  }
+  $("outremer").innerHTML = Object.entries(OUTREMER).filter(([c]) => (indexData.deps[c] || {}).n)
+    .map(([c, n]) => `<button style="margin-left:0" onclick="ouvrirDep('${c}')">${n} (${indexData.deps[c].n})</button>`).join(" ");
+  majFavAccueil();
+  charger("data/etat.json").then(e => {
+    const partielle = e.deps_demandes && e.deps_demandes.length;
+    $("collecte").innerHTML = `Dernière collecte : ${e.stations} stations dans ${e.departements} départements, ${e.avec_mesures_recentes} avec une mesure récente, ` +
+      `en ${Math.max(1, Math.round(e.duree_s / 60))} min` + (e.ignorees_budget ? `, ${e.ignorees_budget} stations ignorées (temps dépassé)` : "") + "." +
+      (partielle ? ` <span class="info">⚠ Collecte de test limitée aux départements ${esc(e.deps_demandes.join(", "))} : lance « Run workflow » avec la case vide pour toute la France.</span>` : "");
+    if (partielle) $("bar").classList.add("ouvert");
+  }).catch(() => {});
+  const age = Date.now() - new Date(indexData.generated).getTime();
+  etat.innerHTML = `Données du ${new Date(indexData.generated).toLocaleString("fr-FR")}, mises à jour une fois par jour.` +
+    (age > 30 * 3600e3 ? ` <span class="info">⚠ Elles ont plus de ${duree(age)} : la collecte semble en panne (onglet Actions du dépôt GitHub).</span>` : "");
+  progression(1);
+}
+$("choixDep").onchange = e => { if (e.target.value) ouvrirDep(e.target.value); };
+
+// ---- Vue d'un département -----------------------------------------------------------------
+let rivActives = new Set(), derniereGeneration = null;
+
+function tracerLimite(code) {
+  coucheLimite.clearLayers();
+  const f = geo && geo.features.find(x => String(x.properties.code) === code);
+  if (!f) return null;
+  const polys = f.geometry.type === "Polygon" ? [f.geometry.coordinates] : f.geometry.coordinates;
+  const anneaux = polys.map(p => p[0].map(([lng, lat]) => [lat, lng]));
+  L.polygon([[[30, -15], [30, 20], [60, 20], [60, -15]], ...anneaux], { stroke: false, fillColor: "#0b1a2b", fillOpacity: 0.45, interactive: false }).addTo(coucheLimite);
+  L.polygon(anneaux, { color: "#8b1e1e", weight: 3, fill: false, interactive: false }).addTo(coucheLimite);
+  return L.polygon(anneaux).getBounds();
+}
+
+// Les fenêtres des stations passent devant la barre, restent dans l'écran et défilent si elles sont hautes
+function optionsPopup() {
+  return { maxWidth: Math.min(320, window.innerWidth - 40), maxHeight: Math.round(window.innerHeight * 0.62),
+           autoPanPaddingTopLeft: [10, 60], autoPanPaddingBottomRight: [10, 20] };
+}
+function preparer(r) {
+  return { c: r.c, n: r.n, r: r.r || "", la: r.la, lo: r.lo, g: r.g || null, mg: r.mg || null,
+    d: r.d ? { t: r.d[0] * 1000, v: r.d[1] } : null, w: r.w ? pairesEnPoints(r.w) : null, m: r.m ? pairesEnPoints(r.m) : null, j: null };
+}
+
+async function ouvrirDep(code, premiere = true, favSeul = false) {
+  code = String(code);
+  if (premiere) { location.hash = "#/" + code + (favSeul ? "/fav" : ""); }
+  vue = "dep"; depCourant = code;
+  $("vueAccueil").style.display = "none"; $("vueDep").style.display = "";
+  $("enteteAccueil").style.display = "none"; $("enteteDep").style.display = "flex"; $("resume").textContent = "";
+  map.removeLayer(coucheFrance); tuiles.addTo(map); coucheLimite.addTo(map); coucheDep.addTo(map);
+  $("titreDep").textContent = `Département ${code}`;
+  $("favSeul").checked = favSeul;
+  etat.textContent = "Chargement des mesures…"; progression(0.15);
+  silencieux = false;
+  try {
+    if (!geo) geo = await charger(GEO_LOCAL).catch(() => charger(GEO_SECOURS)).catch(() => null);
+    $("titreDep").textContent = `${nomDep(code) || "Département"} (${code})`;
+    const data = await charger(`data/dep/${code}.json`);
+    progression(0.6);
+    derniereGeneration = data.generated;
+    const b = tracerLimite(code);
+    coucheDep.clearLayers(); stations = data.stations.map(preparer);
+    stations.forEach(st => { st.marker = L.marker([st.la, st.lo], { icon: icone(typeStation(st), !!favoris[st.c]) }).bindPopup(() => fenetre(st), optionsPopup()); });
+    rivActives = new Set(stations.map(s => s.r));
+    majFiltres(); appliquerFiltres();
+    const bornes = L.latLngBounds(stations.map(s => [s.la, s.lo]));
+    map.fitBounds(b || bornes, { padding: [30, 30] });
+    progression(1);
+    const age = Date.now() - new Date(data.generated).getTime(), ok = stations.filter(s => s.d).length;
+    $("resume").textContent = `${stations.length} stations` + (age > 30 * 3600e3 ? " ⚠" : "");
+    etat.innerHTML = `${stations.length} stations, ${ok} avec une mesure récente. Données du ${new Date(data.generated).toLocaleString("fr-FR")} (il y a ${duree(age)}).` +
+      (age > 30 * 3600e3 ? ` <span class="info">⚠ anciennes : la collecte semble en panne.</span>` : "");
+    jouerOuverture();
+  } catch (e) {
+    etat.textContent = e.message.startsWith("HTTP 404") ? `Pas de données pour le département ${code} (aucune station en service, ou collecte pas encore passée).` : "Erreur : " + e.message;
+    progression(1);
+  }
+}
+
+function jouerOuverture() {
+  // Une note par dizaine de stations (la tendance la plus fréquente du groupe), douce, puis un arpège très léger.
+  if (silencieux || muet) return;
+  const visibles = stations.filter(s => s.marker._map);
+  for (let i = 0; i < visibles.length; i += 10) {
+    const compte = {};
+    visibles.slice(i, i + 10).forEach(s => { const t = typeStation(s); compte[t] = (compte[t] || 0) + 1; });
+    const types = Object.keys(compte).filter(t => t !== "aucune");
+    const gagnant = (types.length ? types : ["aucune"]).sort((a, b) => compte[b] - compte[a])[0];
+    noteForce(gagnant, VOLUME_OUVERTURE);
+  }
+  carillon(CARILLON_FIN, VOLUME_OUVERTURE);
+}
+
+function majFiltres() {
+  const compte = {};
+  stations.forEach(s => { const r = s.r || "Cours d'eau inconnu"; compte[r] = (compte[r] || 0) + 1; });
+  const noms = Object.keys(compte).sort((a, b) => compte[b] - compte[a] || a.localeCompare(b, "fr"));
+  $("rivieresListe").innerHTML = noms.map(r => `<label><input type="checkbox" data-r="${esc(r === "Cours d'eau inconnu" ? "" : r)}" checked> ${esc(r)} (${compte[r]})</label>`).join("");
+  $("rivieresListe").querySelectorAll("input").forEach(i => i.onchange = () => {
+    if (i.checked) rivActives.add(i.dataset.r); else rivActives.delete(i.dataset.r);
+    appliquerFiltres();
+  });
+  $("rivieresTitre").textContent = `Rivières (${noms.length})`;
+}
+
+function appliquerFiltres() {
+  const fav = $("favSeul").checked;
+  let n = 0;
+  stations.forEach(st => {
+    const visible = rivActives.has(st.r) && (!fav || favoris[st.c]);
+    if (visible) { if (!st.marker._map) st.marker.addTo(coucheDep); n++; } else if (st.marker._map) coucheDep.removeLayer(st.marker);
+  });
+  $("listeTitre").textContent = `Stations affichées (${n} sur ${stations.length})`;
+  $("listeContenu").innerHTML = stations.filter(s => s.marker._map).map(s =>
+    `${favoris[s.c] ? "★ " : ""}${esc(s.n)} — <i>${esc(s.r || "?")}</i> : ${s.d ? (s.g === "Q" ? "débit" : "hauteur") : s.m ? "moyennes journalières seulement" : "pas de mesure"}`).join("<br>");
+}
+$("favSeul").onchange = appliquerFiltres;
+$("toutesRiv").onclick = () => { $("rivieresListe").querySelectorAll("input").forEach(i => { i.checked = true; rivActives.add(i.dataset.r); }); appliquerFiltres(); };
+$("aucuneRiv").onclick = () => { $("rivieresListe").querySelectorAll("input").forEach(i => { i.checked = false; }); rivActives.clear(); appliquerFiltres(); };
+$("retour").onclick = () => { location.hash = ""; };
+
+function basculerFavori(code) {
+  const st = stations.find(s => s.c === code);
+  if (!st) return;
+  if (favoris[code]) delete favoris[code]; else favoris[code] = depCourant;
+  cache.ecrire("lz_fav2", favoris);
+  st.marker.setIcon(icone(typeStation(st), !!favoris[code]));
+  st.marker.getPopup().setContent(fenetre(st));
+  appliquerFiltres(); noteForce("stable");
+}
+
+// ---- Le jour : un petit appel direct à Hub'Eau, à la demande -------------------------------------------
+async function chargerJour(code) {
+  const st = stations.find(s => s.c === code);
+  if (!st || !st.d) return;
+  const btn = $("btn-jour-" + code);
+  if (btn) { btn.disabled = true; btn.textContent = "Chargement…"; }
+  try {
+    const base = `${API}/observations_tr?code_entite=${code}&grandeur_hydro=${st.g}&sort=desc&fields=code_station,date_obs,resultat_obs`;
+    let d = await fetch(`${base}&timestep=60&size=26`).then(r => r.ok ? r.json() : { data: [] }).catch(() => ({ data: [] }));
+    if (!d.data || d.data.length < 2) d = await fetch(`${base}&size=300`).then(r => { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); });
+    const obs = d.data.map(o => ({ t: new Date(o.date_obs).getTime(), v: o.resultat_obs })).sort((a, b) => a.t - b.t);
+    if (obs.length < 2) throw new Error("pas assez de mesures");
+    const lim = Date.now() - 86400e3, jour = [];
+    obs.filter(o => o.t >= lim).forEach(o => { if (!jour.length || o.t - jour[jour.length - 1].t >= 55 * 60e3) jour.push(o); });
+    if (jour[jour.length - 1].t !== obs[obs.length - 1].t) jour.push(obs[obs.length - 1]);
+    st.j = jour;
+    st.marker.getPopup().setContent(fenetre(st));
+    carillon(CARILLON_JOUR);
+  } catch (e) { if (btn) { btn.disabled = false; btn.textContent = "Réessayer (" + e.message + ")"; } }
+}
+
+// ---- Le mois en grand ----------------------------------------------------------------------------------
+let grand = null;
+const modal = $("modal"), cv = $("modalCanvas");
+function fermerModal() { modal.style.display = "none"; grand = null; }
+$("modalFermer").onclick = fermerModal;
+modal.onclick = e => { if (e.target === modal) fermerModal(); };
+document.addEventListener("keydown", e => { if (e.key === "Escape") fermerModal(); });
+window.addEventListener("resize", () => { if (grand) dessinerGrand(); });
+
+function agrandir(code) {
+  const st = stations.find(s => s.c === code);
+  if (!st) return;
+  map.closePopup();
+  $("modalTitre").textContent = `${st.n} — ${st.r || ""}`;
+  $("modalEtat").textContent = "";
+  modal.style.display = "flex";
+  const obs = st.m && st.m.length > 1 ? st.m : st.w;
+  const g = st.m && st.m.length > 1 ? grandeurMois(st) : st.g;
+  grand = { obs, grandeur: g, st, detail: false };
+  $("modalPied").textContent = `${obs.length} points du ${new Date(obs[0].t).toLocaleDateString("fr-FR")} au ${new Date(obs[obs.length - 1].t).toLocaleDateString("fr-FR")} — ` +
+    (grand.obs === st.m ? (st.mg === "HIXnJ" ? "hauteur maximale de chaque jour" : "débit moyen de chaque jour") : "1 mesure toutes les 12 h") + ". Survole la courbe pour lire les valeurs.";
+  $("modalAction").innerHTML = st.d
+    ? `<button id="btnDetail">Charger toutes les mesures détaillées du mois</button> ⚠ jusqu'à ~8 600 points : le chargement peut être long.`
+    : "";
+  if ($("btnDetail")) $("btnDetail").onclick = () => chargerDetail(st);
+  requestAnimationFrame(dessinerGrand);
+  carillon(CARILLON_GRAND);
+}
+
+async function chargerDetail(st) {
+  const btn = $("btnDetail"); btn.disabled = true; btn.textContent = "Chargement en cours, merci de patienter…";
+  $("modalEtat").textContent = "⏳ Téléchargement des mesures détaillées depuis Hub'Eau…";
+  try {
+    const d = await fetch(`${API}/observations_tr?code_entite=${st.c}&grandeur_hydro=${st.g}&sort=desc&size=12000&fields=code_station,date_obs,resultat_obs`)
+      .then(r => { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); });
+    const obs = d.data.map(o => ({ t: new Date(o.date_obs).getTime(), v: o.resultat_obs })).sort((a, b) => a.t - b.t);
+    if (obs.length < 2) throw new Error("pas assez de mesures reçues");
+    if (modal.style.display === "none") return;
+    grand = { obs, grandeur: st.g, st, detail: true };
+    $("modalEtat").textContent = "";
+    $("modalPied").textContent = `${obs.length} mesures détaillées du ${new Date(obs[0].t).toLocaleString("fr-FR")} au ${new Date(obs[obs.length - 1].t).toLocaleString("fr-FR")}. Survole la courbe pour lire les valeurs.`;
+    $("modalAction").textContent = "";
+    dessinerGrand(); carillon(CARILLON_GRAND);
+  } catch (e) { $("modalEtat").textContent = "Erreur : " + e.message; btn.disabled = false; btn.textContent = "Réessayer"; }
+}
+
+function dessinerGrand() {
+  if (!grand) return;
+  const W = cv.clientWidth, H = cv.clientHeight;
+  if (!W || !H) return;
+  const dpr = window.devicePixelRatio || 1;
+  cv.width = W * dpr; cv.height = H * dpr;
+  const c = cv.getContext("2d"); c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const { obs, grandeur } = grand, ml = 78, mr = 18, mt = 14, mb = 34;
+  const t0 = obs[0].t, t1 = obs[obs.length - 1].t;
+  let vmin = Infinity, vmax = -Infinity;
+  for (const o of obs) { if (o.v < vmin) vmin = o.v; if (o.v > vmax) vmax = o.v; }
+  const marge = (vmax - vmin) * 0.06 || Math.max(1, Math.abs(vmax) * 0.05);
+  vmin -= marge; vmax += marge;
+  const X = t => ml + (t - t0) / Math.max(1, t1 - t0) * (W - ml - mr), Y = v => mt + (1 - (v - vmin) / (vmax - vmin)) * (H - mt - mb);
+  c.clearRect(0, 0, W, H); c.font = "12px system-ui"; c.lineWidth = 1;
+  for (let i = 0; i <= 5; i++) {
+    const v = vmin + (vmax - vmin) * i / 5, y = Y(v);
+    c.strokeStyle = "#e3e8ee"; c.beginPath(); c.moveTo(ml, y); c.lineTo(W - mr, y); c.stroke();
+    c.fillStyle = "#555"; c.textAlign = "right"; c.fillText(formater(grandeur, v), ml - 6, y + 4);
+  }
+  const pasJ = Math.max(1, Math.ceil((t1 - t0) / 86400e3 / 10)), d = new Date(t0);
+  d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + 1);
+  for (; d.getTime() <= t1; d.setDate(d.getDate() + pasJ)) {
+    const x = X(d.getTime());
+    c.strokeStyle = "#eef1f5"; c.beginPath(); c.moveTo(x, mt); c.lineTo(x, H - mb); c.stroke();
+    c.fillStyle = "#555"; c.textAlign = "center"; c.fillText(d.toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit" }), x, H - mb + 16);
+  }
+  c.beginPath(); obs.forEach((o, i) => i ? c.lineTo(X(o.t), Y(o.v)) : c.moveTo(X(o.t), Y(o.v)));
+  c.strokeStyle = "#1565c0"; c.lineWidth = 1.6; c.lineJoin = "round"; c.stroke();
+  if (obs.length <= 80) { c.fillStyle = "#1565c0"; obs.forEach(o => { c.beginPath(); c.arc(X(o.t), Y(o.v), 2.6, 0, 7); c.fill(); }); }
+  grand.geom = { X, Y, W, H, ml, mr, mt, mb, t0, t1, snap: c.getImageData(0, 0, cv.width, cv.height) };
+}
+cv.onpointermove = ev => {
+  if (!grand || !grand.geom) return;
+  const { X, Y, W, H, ml, mr, mt, mb, t0, t1, snap } = grand.geom, obs = grand.obs;
+  const t = t0 + (ev.clientX - cv.getBoundingClientRect().left - ml) / (W - ml - mr) * (t1 - t0);
+  let a = 0, b = obs.length - 1;
+  while (b - a > 1) { const m = (a + b) >> 1; if (obs[m].t < t) a = m; else b = m; }
+  const o = Math.abs(obs[a].t - t) < Math.abs(obs[b].t - t) ? obs[a] : obs[b], c = cv.getContext("2d");
+  c.putImageData(snap, 0, 0);
+  const px = X(o.t), py = Y(o.v);
+  c.strokeStyle = "#999"; c.lineWidth = 1; c.beginPath(); c.moveTo(px, mt); c.lineTo(px, H - mb); c.stroke();
+  c.fillStyle = "#1565c0"; c.beginPath(); c.arc(px, py, 4, 0, 7); c.fill();
+  const txt = `${new Date(o.t).toLocaleString("fr-FR")} — ${formater(grand.grandeur, o.v)}`;
+  c.font = "13px system-ui";
+  const w = c.measureText(txt).width + 14, bx = Math.min(Math.max(px - w / 2, ml), W - mr - w), by = py > mt + 40 ? py - 34 : py + 12;
+  c.fillStyle = "#222d"; c.fillRect(bx, by, w, 22); c.fillStyle = "#fff"; c.textAlign = "left"; c.fillText(txt, bx + 7, by + 15);
+};
+
+// ---- Navigation par l'adresse (#/48, #/48/fav) -------------------------------------------------------------
+function route() {
+  const m = location.hash.match(/^#\/(\w+)(\/fav)?$/);
+  if (m) ouvrirDep(m[1], false, !!m[2]); else afficherAccueil();
+}
+window.addEventListener("hashchange", route);
+route();
+
+// Rafraîchit en silence les données d'un département resté ouvert (le fichier change toutes les heures)
+setInterval(async () => {
+  if (vue !== "dep" || !depCourant) return;
+  try {
+    const data = await charger(`data/dep/${depCourant}.json`);
+    if (data.generated === derniereGeneration) return;
+    derniereGeneration = data.generated;
+    const nouveau = Object.fromEntries(data.stations.map(r => [r.c, preparer(r)]));
+    stations.forEach(st => {
+      const n = nouveau[st.c]; if (!n) return;
+      Object.assign(st, { d: n.d, w: n.w, m: n.m, g: n.g, mg: n.mg });
+      st.marker.setIcon(icone(typeStation(st), !!favoris[st.c]));
+    });
+    etat.textContent = `Données mises à jour (${new Date(data.generated).toLocaleString("fr-FR")}).`;
+  } catch (e) { /* on réessaiera */ }
+}, 10 * 60 * 1000);
+
+// ---- Application installable : service worker (garde la page si le réseau tombe) ----
+if ("serviceWorker" in navigator) window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
+</script>
+</body>
+</html>
