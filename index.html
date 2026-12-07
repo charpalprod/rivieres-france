@@ -92,7 +92,7 @@
         <div><button id="toutesRiv">Toutes</button> <button id="aucuneRiv">Aucune</button><div id="rivieresListe" style="max-height:none;overflow:visible"></div></div></details>
       <details id="liste"><summary id="listeTitre">Stations</summary><div id="listeContenu"></div></details>
     </div>
-    <div id="versionPage" style="color:#7d8b99;font-size:11px;margin-top:8px">Page : version du 6 déc. 2026 — âge des mesures, moyenne 10 ans en transparence</div>
+    <div id="versionPage" style="color:#7d8b99;font-size:11px;margin-top:8px">Page : version du 7 déc. 2026 — moyenne 10 ans en gris, échelles gauche et droite</div>
   </div>
 </div>
 
@@ -370,25 +370,44 @@ async function chargerClimatologie(code) {                                      
   finally { delete clEnCours[code]; rafraichir(st); }
 }
 
+let compteurClip = 0;
+function graduations(lo, hi, n) {                       // quelques repères « ronds » entre lo et hi
+  const brut = (hi - lo) / n, p = Math.pow(10, Math.floor(Math.log10(brut))), f = brut / p;
+  const pas = (f < 1.5 ? 1 : f < 3.5 ? 2 : f < 7.5 ? 5 : 10) * p, rep = [];
+  for (let v = Math.ceil(lo / pas) * pas; v <= hi + pas * 1e-6; v += pas) rep.push(Math.round(v / pas * 1e6) / 1e6 * pas);
+  return rep.length > 4 ? rep.filter((_, i) => i % 2 === 0) : rep;                 // pas plus de 4 repères : la mini-courbe reste lisible
+}
 function courbe(obs, per, couleur, g, fant) {
-  const w = 280, h = 62, now = Date.now(), t0 = now - per.jours * 86400e3 - (per.jours >= 7 ? 86400e3 : 0);
+  const w = 300, h = 100, ml = 46, mr = 46, mt = 14, mb = 16, now = Date.now(), t0 = now - per.jours * 86400e3 - (per.jours >= 7 ? 86400e3 : 0);
   const pts = obs.filter(o => o.t >= t0);
   if (pts.length < 2) return `<div style="height:${h}px;color:#888;font-size:12px">pas assez de mesures</div>`;
   const tf = Math.max(now, pts[pts.length - 1].t);
+  const reel = pts.map(o => o.v), rmin = Math.min(...reel), rmax = Math.max(...reel);
   const gp = [];                                                                   // courbe moyenne sur 10 ans, échantillonnée 40 fois
   if (fant) for (let i = 0; i <= 40; i++) { const t = t0 + (tf - t0) * i / 40, v = fant.f(t); if (v != null) gp.push({ t, v: v * fant.k }); }
-  const vs = pts.map(o => o.v).concat(gp.map(o => o.v)), min = Math.min(...vs), max = Math.max(...vs);
-  const X = t => 4 + ((t - t0) / (tf - t0)) * (w - 8), Y = v => 12 + (1 - (v - min) / Math.max(1e-9, max - min)) * (h - 26);
+  // La moyenne n'entre dans l'échelle que si elle reste du même ordre que la courbe réelle : sinon elle l'écraserait.
+  let min = rmin, max = rmax, hors = false;
+  for (const o of gp) { if (o.v >= rmin / 3 && o.v <= rmax * 3) { if (o.v < min) min = o.v; if (o.v > max) max = o.v; } else hors = true; }
+  const marge = (max - min) * 0.08 || Math.abs(max) * 0.05 || 1, lo = min - marge, hi = max + marge;
+  const X = t => ml + ((t - t0) / (tf - t0)) * (w - ml - mr), Y = v => mt + (1 - (v - lo) / (hi - lo)) * (h - mt - mb);
   const xy = pts.map(o => X(o.t).toFixed(1) + "," + Y(o.v).toFixed(1)).join(" ");
-  const fantome = gp.length > 1
-    ? `<polyline fill="none" stroke="#d07a10" stroke-opacity="0.45" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" points="${gp.map(o => X(o.t).toFixed(1) + "," + Y(o.v).toFixed(1)).join(" ")}"/>` +
-      `<text x="${w - 4}" y="10" font-size="9.5" fill="#b86a0a" text-anchor="end">▬ moyenne ${fant.annees ? fant.annees + " ans" : "10 ans"}</text>` : "";
+  const id = "cp" + (++compteurClip);
+  // échelle lue à gauche ET à droite, avec de fines lignes repères
+  const reperes = graduations(lo, hi, 3).map(v => `<line x1="${ml}" y1="${Y(v).toFixed(1)}" x2="${w - mr}" y2="${Y(v).toFixed(1)}" stroke="#dde3ea" stroke-width="1"/>` +
+    `<text x="${ml - 4}" y="${(Y(v) + 3).toFixed(1)}" font-size="9" fill="#555" text-anchor="end">${formater(g, v)}</text>` +
+    `<text x="${w - mr + 4}" y="${(Y(v) + 3).toFixed(1)}" font-size="9" fill="#555">${formater(g, v)}</text>`).join("");
+  let moy = "";
+  if (gp.length > 1) {
+    const moyenneGP = gp.reduce((a, o) => a + o.v, 0) / gp.length;
+    moy = `<polyline clip-path="url(#${id})" fill="none" stroke="#7b8794" stroke-opacity="0.5" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" points="${gp.map(o => X(o.t).toFixed(1) + "," + Y(o.v).toFixed(1)).join(" ")}"/>` +
+      `<text x="${ml}" y="9" font-size="9.5" fill="#6b7178">▬ moyenne ${fant.annees ? fant.annees + " ans" : "10 ans"}${hors ? " (≈ " + formater(g, moyenneGP) + ", hors cadre)" : ""}</text>`;
+  }
   const lab = t => per.jours === 1 ? new Date(t).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }) : new Date(t).toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit" });
-  return `<svg width="${w}" height="${h}" style="background:#f2f6fa;border-radius:4px">${fantome}
-    <polyline fill="none" stroke="${couleur}" stroke-width="2" points="${xy}"/>
-    <text x="4" y="${h - 2}" font-size="10" fill="#555">${lab(t0)}</text>
-    <text x="${w - 4}" y="${h - 2}" font-size="10" fill="#555" text-anchor="end">${lab(tf)}</text>
-    <text x="5" y="10" font-size="10" fill="#555">max ${formater(g, max)} · min ${formater(g, min)}</text></svg>`;
+  return `<svg width="${w}" height="${h}" style="background:#f2f6fa;border-radius:4px"><defs><clipPath id="${id}"><rect x="${ml}" y="${mt}" width="${w - ml - mr}" height="${h - mt - mb}"/></clipPath></defs>
+    ${reperes}${moy}
+    <polyline clip-path="url(#${id})" fill="none" stroke="${couleur}" stroke-width="2" points="${xy}"/>
+    <text x="${ml}" y="${h - 3}" font-size="9.5" fill="#555">${lab(t0)}</text>
+    <text x="${w - mr}" y="${h - 3}" font-size="9.5" fill="#555" text-anchor="end">${lab(tf)}</text></svg>`;
 }
 function bloc(titre, obs, per, ev, g, note, fant) {
   const trait = ev.type === "aucune" ? "#1565c0" : ev.couleur;
@@ -700,14 +719,15 @@ function dessinerGrand() {
   const dpr = window.devicePixelRatio || 1;
   cv.width = W * dpr; cv.height = H * dpr;
   const c = cv.getContext("2d"); c.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const { obs, grandeur } = grand, ml = 78, mr = 18, mt = 14, mb = 34;
+  const { obs, grandeur } = grand, ml = 78, mr = 78, mt = 14, mb = 34;
   const t0 = obs[0].t, t1 = obs[obs.length - 1].t;
   let vmin = Infinity, vmax = -Infinity;
   for (const o of obs) { if (o.v < vmin) vmin = o.v; if (o.v > vmax) vmax = o.v; }
   const estQ = grandeur === "Q" && grand.st && (grand.st.clj || grand.st.cl), kU = grand.obs === (grand.st && grand.st.m) ? 1 : (grand.st ? facteurUnite(grand.st) : 1);
   const normales = [];                                                            // moyenne sur plusieurs années, un point tous les jours
   if (estQ) for (let t = t0; t <= t1 + 86400e3; t += 86400e3) { const v = normaleDuJour(grand.st, Math.min(t, t1)); if (v != null) normales.push({ t: Math.min(t, t1), v: v * kU }); }
-  for (const p of normales) { if (p.v < vmin) vmin = p.v; if (p.v > vmax) vmax = p.v; }
+  const rmin0 = vmin, rmax0 = vmax;                                                // la moyenne n'entre dans l'échelle que si elle reste du même ordre que la courbe
+  for (const p of normales) { if (p.v >= rmin0 / 3 && p.v <= rmax0 * 3) { if (p.v < vmin) vmin = p.v; if (p.v > vmax) vmax = p.v; } }
   const marge = (vmax - vmin) * 0.06 || Math.max(1, Math.abs(vmax) * 0.05);
   vmin -= marge; vmax += marge;
   const X = t => ml + (t - t0) / Math.max(1, t1 - t0) * (W - ml - mr), Y = v => mt + (1 - (v - vmin) / (vmax - vmin)) * (H - mt - mb);
@@ -716,6 +736,7 @@ function dessinerGrand() {
     const v = vmin + (vmax - vmin) * i / 5, y = Y(v);
     c.strokeStyle = "#e3e8ee"; c.beginPath(); c.moveTo(ml, y); c.lineTo(W - mr, y); c.stroke();
     c.fillStyle = "#555"; c.textAlign = "right"; c.fillText(formater(grandeur, v), ml - 6, y + 4);
+    c.textAlign = "left"; c.fillText(formater(grandeur, v), W - mr + 6, y + 4);                       // même échelle à droite
   }
   const pasJ = Math.max(1, Math.ceil((t1 - t0) / 86400e3 / 10)), d = new Date(t0);
   d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + 1);
@@ -725,9 +746,10 @@ function dessinerGrand() {
     c.fillStyle = "#555"; c.textAlign = "center"; c.fillText(d.toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit" }), x, H - mb + 16);
   }
   if (normales.length > 1) {                           // moyenne sur plusieurs années, en transparence derrière la courbe
-    c.save(); c.strokeStyle = "rgba(208,122,16,0.45)"; c.lineWidth = 6; c.lineJoin = "round"; c.lineCap = "round";
+    c.save(); c.beginPath(); c.rect(ml, mt, W - ml - mr, H - mt - mb); c.clip();
+    c.strokeStyle = "rgba(123,135,148,0.5)"; c.lineWidth = 6; c.lineJoin = "round"; c.lineCap = "round";
     c.beginPath(); normales.forEach((p, i) => i ? c.lineTo(X(p.t), Y(p.v)) : c.moveTo(X(p.t), Y(p.v))); c.stroke();
-    c.restore(); c.fillStyle = "#b86a0a"; c.textAlign = "left"; c.font = "12px system-ui";
+    c.restore(); c.fillStyle = "#6b7178"; c.textAlign = "left"; c.font = "12px system-ui";
     c.fillText("▬ moyenne sur " + (grand.st.cnj || ANNEES_NORMALE) + " ans", ml + 8, mt + 14);
   }
   c.beginPath(); obs.forEach((o, i) => i ? c.lineTo(X(o.t), Y(o.v)) : c.moveTo(X(o.t), Y(o.v)));
